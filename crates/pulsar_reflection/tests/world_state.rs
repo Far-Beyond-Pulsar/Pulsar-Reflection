@@ -53,8 +53,9 @@ const LISTED: &[(&str, usize, &str)] = &[
     ),
     (
         "runtime.rs",
-        16,
-        "the runtime itself: OWN, ATTACHED, and the registries it owns",
+        18,
+        "the runtime itself: OWN, ATTACHED, the registries it owns, the list the type \
+         renderers are built from and the lock of refresh",
     ),
     (
         "runtime_registry.rs",

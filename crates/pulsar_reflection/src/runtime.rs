@@ -18,6 +18,7 @@
 //! types are best reached by name.
 
 use std::any::TypeId;
+use std::collections::HashSet;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -258,8 +259,13 @@ static DYN_METHODS: Rebuilt<DynMethodRegistry, DynMethodRegistration> =
     Rebuilt::new(collected, DynMethodRegistry::from_registrations);
 static DYNAMIC_TYPES: LazyLock<DynamicTypeRegistry> = LazyLock::new(DynamicTypeRegistry::new);
 static TRAITS: LazyLock<TraitRegistry> = LazyLock::new(TraitRegistry::new);
-static TYPE_RENDERERS: LazyLock<Mutex<TypeRendererRegistry>> =
-    LazyLock::new(|| Mutex::new(TypeRendererRegistry::from_registrations(&collected())));
+static TYPE_RENDERER_REGISTRATIONS: AppendList<TypeRendererRegistration> =
+    AppendList::new(collected);
+static TYPE_RENDERERS: LazyLock<Mutex<TypeRendererRegistry>> = LazyLock::new(|| {
+    Mutex::new(TypeRendererRegistry::from_registrations(
+        TYPE_RENDERER_REGISTRATIONS.get(),
+    ))
+});
 static COMPONENT_METHODS: AppendList<ComponentMethodRegistration> = AppendList::new(collected);
 static EDITOR_HINTS: AppendList<UiPropertyEditorHint> = AppendList::new(collected);
 static ENUM_DOCS: AppendList<EnumVariantDocs> = AppendList::new(collected);
@@ -285,6 +291,118 @@ fn add_registrations(r: &Registrations) {
     SCENE_PROPS.extend(&r.scene_props);
     ASSET_REF_KINDS.extend(&r.asset_ref_kinds);
     EVENTS_OPT_OUTS.extend(&r.events_opt_outs);
+}
+
+// ── Libraries that link this copy ─────────────────────────────────────────────
+//
+// A plugin library that links this crate as a shared library has no copy of its
+// own to attach: it uses this one, so `attach` has nothing to hand over. Its
+// `submit!`s join this copy's `inventory` lists while the OS loads it, and
+// whatever was built from a list before then has to be told.
+
+/// What `live` holds that `known` does not: entries under a key (`key`) that
+/// neither `known` nor an earlier one of them has. A library that links a
+/// crate the host links too submits that crate's registrations again; under the
+/// same key it is the same registration, and the one already held stays.
+fn unseen<T: 'static, K: Eq + std::hash::Hash>(
+    known: &[&'static T],
+    live: impl IntoIterator<Item = &'static T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<&'static T> {
+    let held: HashSet<*const T> = known.iter().map(|r| std::ptr::from_ref(*r)).collect();
+    let mut keys: Option<HashSet<K>> = None;
+    live.into_iter()
+        .filter(|r| !held.contains(&std::ptr::from_ref(*r)))
+        .filter(|r| {
+            // Keys are only worked out once there is something to compare.
+            keys.get_or_insert_with(|| known.iter().map(|r| key(r)).collect())
+                .insert(key(r))
+        })
+        .collect()
+}
+
+impl<T: inventory::Collect> AppendList<T> {
+    /// What `inventory` gained since this list was built, one entry per key
+    /// the list lacks. Nothing for a list not built yet: it will read the
+    /// whole of `inventory` when it is.
+    fn gained<K: Eq + std::hash::Hash>(&'static self, key: fn(&T) -> K) -> Vec<&'static T> {
+        let built = {
+            // Waits for a build under way, which may have read the list before
+            // the library's entries were in it.
+            let _write = self.write.lock().unwrap_or_else(|e| e.into_inner());
+            !self.list.load(Ordering::Acquire).is_null()
+        };
+        if !built {
+            return Vec::new();
+        }
+        unseen(self.get(), inventory::iter::<T>.into_iter(), key)
+    }
+
+    /// Append what [`Self::gained`] finds; whether it found anything.
+    fn refresh<K: Eq + std::hash::Hash>(&'static self, key: fn(&T) -> K) -> bool {
+        let gained = self.gained(key);
+        if !gained.is_empty() {
+            self.extend(&gained);
+        }
+        !gained.is_empty()
+    }
+}
+
+impl<T: 'static, R: inventory::Collect> Rebuilt<T, R> {
+    /// As [`AppendList::refresh`], rebuilding the registry if it gained any.
+    fn refresh<K: Eq + std::hash::Hash>(&'static self, key: fn(&R) -> K) -> bool {
+        let gained = self.registrations.gained(key);
+        if !gained.is_empty() {
+            self.extend(&gained);
+        }
+        !gained.is_empty()
+    }
+}
+
+/// Take what libraries loaded since then added to this copy's `inventory`
+/// lists into every registry and list already built from them. The host calls
+/// it after it loads a library, before it uses what the library registers;
+/// with nothing new it changes nothing. A registry handed out before stays
+/// valid and does not change: read the facade again.
+///
+/// Returns whether anything was added.
+pub fn refresh() -> bool {
+    static REFRESH: Mutex<()> = Mutex::new(());
+    let _refresh = REFRESH.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut added = false;
+    // Types first: the conversion registry looks them up as it is built.
+    added |= RUNTIME_TYPES.refresh(|r| (r.type_info)().type_id);
+    added |= ENGINE_CLASSES.refresh(|r| r.name);
+    added |= METHODS.refresh(|r| {
+        let names: Vec<_> = r.methods.iter().map(|m| m.name()).collect();
+        (r.ty.type_id(), names)
+    });
+    added |= CONVERSIONS.refresh(|r| r.id);
+    added |= DYN_METHODS.refresh(|r| {
+        let names: Vec<_> = (r.methods)().iter().map(|m| m.name).collect();
+        (r.receiver_name, names)
+    });
+    let renderers = TYPE_RENDERER_REGISTRATIONS.gained(|r| r.type_id);
+    if !renderers.is_empty() {
+        TYPE_RENDERER_REGISTRATIONS.extend(&renderers);
+        // Registered one by one, so renderers registered at run time stay.
+        let mut registry = TYPE_RENDERERS.lock().unwrap_or_else(|e| e.into_inner());
+        for registration in renderers {
+            registry.register(registration.type_id, registration.renderer.clone());
+        }
+        added = true;
+    }
+    added |= COMPONENT_METHODS.refresh(|r| {
+        let names: Vec<_> = (r.methods)().iter().map(|m| m.name).collect();
+        (r.class_name, names)
+    });
+    added |= EDITOR_HINTS.refresh(|r| r.type_id);
+    added |= ENUM_DOCS.refresh(|r| r.type_id);
+    added |= SCENE_PROPS.refresh(|r| r.class_name);
+    added |= ASSET_REF_KINDS.refresh(|r| (r.type_id)());
+    added |= EVENTS_OPT_OUTS.refresh(|r| (r.class_name, r.property));
+    added
 }
 
 static OWN: Runtime = Runtime {
@@ -421,4 +539,29 @@ pub unsafe fn attach(owner: *const Runtime) -> Result<(), AttachError> {
     }
     (owner.add_registrations)(&Registrations::collected());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unseen;
+
+    #[test]
+    fn a_librarys_copy_of_a_registration_is_not_a_second_one() {
+        fn entry(name: &'static str) -> &'static (&'static str, u8) {
+            Box::leak(Box::new((name, 0)))
+        }
+        let host = entry("Transform");
+        // Two libraries' copies of the host's, and two copies of one both
+        // libraries link that the host does not.
+        let (copy, other, new, again) = (
+            entry("Transform"),
+            entry("Transform"),
+            entry("Plugin"),
+            entry("Plugin"),
+        );
+        let gained = unseen(&[host], [host, copy, new, other, again], |r| r.0);
+        assert_eq!(gained.len(), 1);
+        assert!(std::ptr::eq(gained[0], new));
+        assert!(unseen(&[host, new], [host, copy, new, again], |r| r.0).is_empty());
+    }
 }
