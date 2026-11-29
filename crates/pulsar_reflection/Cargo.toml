@@ -22,4 +22,4 @@ uuid = { workspace = true }
 dashmap = { workspace = true }
 glam = { workspace = true, optional = true }
 gpui-ce = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI", rev = "151672328367d9cf7bffef122e4471cc0016e9f6", optional = true }
-ui = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI-Component", rev = "81e02b814eea2439329bbca35c27d20a2b047a19", optional = true }
+ui = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI-Component", rev = "a0d2d29580153c5247e7598f61111a50a4c5f958", optional = true }
