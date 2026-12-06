@@ -3,16 +3,23 @@ name = "reflection_dylib"
 version = "0.1.1"
 edition = "2021"
 publish = false
-description = "The reflection system (Pulsar-Reflection: class and property metadata, the registries) as one shared Rust dylib, on top of the UI libraries. A binary or plugin library that links it shares one set of reflection registries. Built with `-C prefer-dynamic` (.cargo/config.toml)."
+description = "The reflection system (Pulsar-Reflection: class and property metadata, the registries) as one shared Rust dylib, on top of the profiling library; with `gpui` (the editor), on top of the UI libraries. A binary or plugin library that links it shares one set of reflection registries. Built with `-C prefer-dynamic` (.cargo/config.toml)."
 
 [lib]
 crate-type = ["dylib"]
 
+[features]
+# The GPUI property editors (`pulsar_reflection/prims-gpui`) and the UI libraries they come from.
+# Editor-side crates turn it on; a game never does, so it links no UI framework. Not for a manifest
+# games inherit from (Pulsar-Native's `[workspace.dependencies]`, which plugins use).
+gpui = ["dep:wgpui_dylib", "dep:ui_dylib", "pulsar_reflection/prims-gpui"]
+
 [dependencies]
-# The UI framework and component libraries reflection's UI primitives (`prims-gpui`) use: one
-# copy of each, from their own libraries.
-wgpui_dylib = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI" }
-ui_dylib = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI-Component" }
-# `prims-gpui` is the feature every consumer builds with: features are additive, so one without it
-# would build a different reflection than this library holds.
-pulsar_reflection = { path = "../pulsar_reflection", features = ["prims-gpui"] }
+# The library below: the crates both hold (serde, once_cell, libc, ...) must come from one of them. With
+# `gpui` it is also reached through the UI libraries.
+profiling_api = { git = "https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling" }
+# The UI framework and component libraries reflection's UI primitives use: one copy of each, from
+# their own libraries.
+wgpui_dylib = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI", optional = true }
+ui_dylib = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI-Component", optional = true }
+pulsar_reflection = { path = "../pulsar_reflection" }

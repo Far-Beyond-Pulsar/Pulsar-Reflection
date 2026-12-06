@@ -4,7 +4,7 @@
 
 # Pulsar Reflection
 
-Runtime type metadata for the Pulsar engine. Think Unreal UPROPERTY, but Rust.
+Runtime type metadata for the Pulsar engine. Think property-reflection macros from C++ engines, but Rust.
 
 ## What it does
 

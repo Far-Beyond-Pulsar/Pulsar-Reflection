@@ -1,7 +1,7 @@
 //! Core reflection system for Pulsar Engine
 //!
 //! Provides runtime type information for engine classes (components, actors, etc.)
-//! similar to Unreal's UPROPERTY system. Enables automatic UI generation,
+//! similar to the property-reflection macros of C++ game engines. Enables automatic UI generation,
 //! serialization, and runtime introspection.
 //!
 //! # Example
