@@ -25,26 +25,28 @@ pub const INDENT: f32 = 16.0;
 /// The share of a row the name column takes, so values line up in a column.
 pub const NAME_SHARE: f32 = 0.4;
 /// The widest a single-value input grows.
-const CONTROL_MAX_WIDTH: f32 = 240.0;
+const CONTROL_MAX_WIDTH: gpui::Rems = gpui::rems(15.0);
 /// The widest one component of a vector grows.
-const PILL_MAX_WIDTH: f32 = 110.0;
+const PILL_MAX_WIDTH: gpui::Rems = gpui::rems(6.875);
 
-/// A property's row: its name, then its control.
+/// A property's row. An empty label lets the control fill the available space.
 pub fn property_row(label: &str, control: impl IntoElement, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
-        .min_h(px(ROW_HEIGHT))
         .items_center()
         .gap_2()
         .text_xs()
-        .child(
-            div()
-                .flex_none()
-                .w(gpui::relative(NAME_SHARE))
-                .truncate()
-                .text_color(cx.theme().muted_foreground)
-                .child(SharedString::from(label.to_string())),
-        )
+        .when(label.is_empty(), |row| row.text_size(gpui::rems(5.0 / 6.0)))
+        .when(!label.is_empty(), |row| {
+            row.min_h(px(ROW_HEIGHT)).child(
+                div()
+                    .flex_none()
+                    .w(gpui::relative(NAME_SHARE))
+                    .truncate()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(SharedString::from(label.to_string())),
+            )
+        })
         .child(
             h_flex()
                 .flex_1()
@@ -62,7 +64,7 @@ pub fn control_box(control: impl IntoElement) -> Div {
     div()
         .flex_1()
         .min_w_0()
-        .max_w(px(CONTROL_MAX_WIDTH))
+        .max_w(CONTROL_MAX_WIDTH)
         .font_family(MONO)
         .child(control)
 }
@@ -218,7 +220,7 @@ pub fn vector_value(components: &[impl AsRef<str>], cx: &App) -> Div {
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .max_w(px(PILL_MAX_WIDTH))
+                    .max_w(PILL_MAX_WIDTH)
                     .gap_1()
                     .px_1p5()
                     .rounded(px(3.0))
