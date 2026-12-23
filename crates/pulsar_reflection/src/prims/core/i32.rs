@@ -56,9 +56,10 @@ fn serialize_i32_json(value: &i32) -> crate::ReflectResult<serde_json::Value> {
 }
 
 fn deserialize_i32_json(value: serde_json::Value) -> crate::ReflectResult<i32> {
+    // A value that does not fit is a mismatch, never a truncation.
     value
         .as_i64()
-        .map(|v| v as i32)
+        .and_then(|v| i32::try_from(v).ok())
         .ok_or_else(|| crate::ReflectError::TypeMismatch {
             expected: "i32",
             found: format!("{:?}", value),
@@ -226,6 +227,17 @@ mod tests {
         let mut deserializer = JsonDeserializer::new(json);
         let value = i32::deserialize(&mut deserializer).unwrap();
         assert_eq!(value, 42);
+    }
+
+    #[test]
+    fn a_number_that_does_not_fit_i32_is_rejected() {
+        for json in [
+            serde_json::json!(i64::from(i32::MAX) + 1),
+            serde_json::json!(i64::from(i32::MIN) - 1),
+        ] {
+            let mut deserializer = JsonDeserializer::new(json.clone());
+            assert!(i32::deserialize(&mut deserializer).is_err(), "{json}");
+        }
     }
 
     #[test]

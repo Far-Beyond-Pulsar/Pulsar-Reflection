@@ -55,9 +55,10 @@ fn serialize_u32_json(value: &u32) -> crate::ReflectResult<serde_json::Value> {
 }
 
 fn deserialize_u32_json(value: serde_json::Value) -> crate::ReflectResult<u32> {
+    // A value that does not fit is a mismatch, never a truncation.
     value
         .as_u64()
-        .map(|value| value as u32)
+        .and_then(|value| u32::try_from(value).ok())
         .ok_or_else(|| crate::ReflectError::TypeMismatch {
             expected: "u32",
             found: format!("{:?}", value),
@@ -204,6 +205,18 @@ mod tests {
         let mut deserializer = JsonDeserializer::new(json);
         let value = u32::deserialize(&mut deserializer).unwrap();
         assert_eq!(value, 999999);
+    }
+
+    #[test]
+    fn a_number_that_does_not_fit_u32_is_rejected() {
+        for json in [
+            serde_json::json!(u64::from(u32::MAX) + 1),
+            serde_json::json!(-1),
+            serde_json::json!(1.5),
+        ] {
+            let mut deserializer = JsonDeserializer::new(json.clone());
+            assert!(u32::deserialize(&mut deserializer).is_err(), "{json}");
+        }
     }
 
     #[test]
