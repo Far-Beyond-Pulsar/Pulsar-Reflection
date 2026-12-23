@@ -49,14 +49,126 @@ fn deserialize_vec3_json(value: serde_json::Value) -> crate::ReflectResult<[f32;
 
 // ── Editor ────────────────────────────────────────────────────────────────────
 
-/// Property editor for `[f32; 3]` — read-only display.
+/// Property editor for `[f32; 3]`: one number input per component.
 ///
-/// No child entities and no write-back: position/rotation/scale are edited
-/// through the viewport gizmo, not this row.
+/// Owns its three `InputState` child entities and the subscriptions that feed
+/// it. An edit to one component writes the whole vector back.
 #[cfg(feature = "prims-gpui")]
 pub struct Vec3Editor {
     label: String,
+    inputs: [gpui::Entity<ui::input::InputState>; 3],
     value: [f32; 3],
+    write_back: crate::PropertyWriteBack,
+    _subs: [gpui::Subscription; 3],
+}
+
+#[cfg(feature = "prims-gpui")]
+impl Vec3Editor {
+    fn new(
+        args: &crate::PropertyEditorArgs<'_>,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Self {
+        use gpui::AppContext as _;
+        use ui::input::{InputEvent, InputState};
+
+        let value = args
+            .current_value
+            .downcast_ref::<[f32; 3]>()
+            .copied()
+            .unwrap_or([0.0; 3]);
+        let inputs = value.map(|component| {
+            let input = cx.new(|cx| InputState::new(window, cx));
+            input.update(cx, |state, cx| {
+                state.set_value_silent(format_component(component), window, cx);
+            });
+            input
+        });
+        let subs = std::array::from_fn(|index| {
+            cx.subscribe_in(
+                &inputs[index],
+                window,
+                move |this: &mut Self, input, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => {
+                        let text = input.read(cx).text().to_string();
+                        if let Some(component) = parse_component(&text) {
+                            this.commit(index, component, window, cx);
+                        }
+                    }
+                    // Text that is no number was never written: show the value again.
+                    InputEvent::Blur => this.show(index, window, cx),
+                    _ => {}
+                },
+            )
+        });
+
+        Self {
+            label: args.display_name.to_string(),
+            inputs,
+            value,
+            write_back: args.write_back.clone(),
+            _subs: subs,
+        }
+    }
+
+    /// Record a component the user typed and push the vector back.
+    ///
+    /// Does not rewrite the input text: the user is mid-edit and owns it.
+    fn commit(
+        &mut self,
+        index: usize,
+        component: f32,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if self.value[index] == component {
+            return;
+        }
+        self.value[index] = component;
+        (self.write_back)(Box::new(self.value), window, cx);
+    }
+
+    /// Accept a value that changed elsewhere (undo, another panel, a gizmo).
+    ///
+    /// Only the components that changed get new text, so a caret in another
+    /// one stays where it is.
+    fn set_value(
+        &mut self,
+        value: [f32; 3],
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        for (index, component) in value.into_iter().enumerate() {
+            if self.value[index] != component {
+                self.value[index] = component;
+                self.show(index, window, cx);
+            }
+        }
+    }
+
+    /// Write a component's value into its input. Silent, because the text is
+    /// rounded: read back as an edit it would change the value.
+    fn show(&mut self, index: usize, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) {
+        let text = format_component(self.value[index]);
+        self.inputs[index].update(cx, |state, cx| {
+            state.set_value_silent(text, window, cx);
+        });
+    }
+}
+
+#[cfg(feature = "prims-gpui")]
+fn format_component(component: f32) -> String {
+    format!("{component:.3}")
+}
+
+/// The number typed into a component's input. `None` for text that is no
+/// finite number (`f32` itself would read "inf" and "nan").
+#[cfg(feature = "prims-gpui")]
+fn parse_component(text: &str) -> Option<f32> {
+    text.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|component| component.is_finite())
 }
 
 #[cfg(feature = "prims-gpui")]
@@ -66,10 +178,15 @@ impl gpui::Render for Vec3Editor {
         _window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
-        let components = self.value.map(|component| format!("{component:.3}"));
+        use ui::{input::TextInput, Sizable as _};
+
+        let inputs = self
+            .inputs
+            .each_ref()
+            .map(|input| TextInput::new(input).appearance(false).xsmall());
         crate::prims::editor_row(
             &self.label,
-            crate::prims::style::vector_value(&components, cx),
+            crate::prims::style::vector_boxes(inputs, cx),
             cx,
         )
     }
@@ -78,26 +195,16 @@ impl gpui::Render for Vec3Editor {
 #[cfg(feature = "prims-gpui")]
 fn vec3_editor(
     args: &crate::PropertyEditorArgs<'_>,
-    _window: &mut gpui::Window,
+    window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> crate::BoundPropertyEditor {
     use gpui::AppContext as _;
 
-    let label = args.display_name.to_string();
-    let value = args
-        .current_value
-        .downcast_ref::<[f32; 3]>()
-        .copied()
-        .unwrap_or([0.0; 3]);
-
-    let entity = cx.new(|_| Vec3Editor { label, value });
+    let entity = cx.new(|cx| Vec3Editor::new(args, window, cx));
     crate::BoundPropertyEditor::new(
         entity,
-        |editor: &mut Vec3Editor, value: &[f32; 3], _window, cx| {
-            if editor.value != *value {
-                editor.value = *value;
-                cx.notify();
-            }
+        |editor: &mut Vec3Editor, value: &[f32; 3], window, cx| {
+            editor.set_value(*value, window, cx)
         },
     )
 }
