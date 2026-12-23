@@ -484,6 +484,10 @@ pub struct PropertyMetadata {
     /// Order index from declared `#[category(...)]` attributes.
     pub category_order: Option<usize>,
 
+    /// Whether a multiplayer server tells its clients of it
+    /// (`#[property(replicated)]`).
+    pub replicated: bool,
+
     /// Runtime type information (replaces PropertyType enum)
     pub type_info: &'static RuntimeTypeInfo,
 
@@ -506,6 +510,7 @@ impl fmt::Debug for PropertyMetadata {
                 &self.category_default_collapsed,
             )
             .field("category_order", &self.category_order)
+            .field("replicated", &self.replicated)
             .field("type_info", &self.type_info)
             .finish()
     }
