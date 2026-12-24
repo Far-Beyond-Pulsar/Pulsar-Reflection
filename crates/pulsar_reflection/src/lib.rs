@@ -35,6 +35,7 @@ pub mod asset_refs;
 pub mod conversions;
 pub mod dynamic_types;
 pub mod json_codec;
+pub mod property_defaults;
 pub mod runtime;
 pub mod runtime_registry;
 pub mod runtime_types;
@@ -82,6 +83,7 @@ pub use conversions::{
     ConversionInfo, ConversionRegistration, ConversionRegistry, CONVERSION_REGISTRY,
 };
 pub use json_codec::{JsonDeserializer, JsonSerializer};
+pub use property_defaults::PropertyDefaults;
 pub use runtime_registry::{RuntimeTypeRegistration, RuntimeTypeRegistry, RUNTIME_TYPE_REGISTRY};
 pub use runtime_types::{FieldInfo, RuntimeTypeInfo, TypeStructure, WrapperType};
 pub use type_traits::{ReflectError, ReflectResult, Reflectable, TypeDeserializer, TypeSerializer};
@@ -390,8 +392,9 @@ pub fn registered_scene_props_classes() -> Vec<&'static str> {
 ///
 /// This trait is automatically implemented by the `#[derive(EngineClass)]` macro.
 /// It provides runtime reflection capabilities for automatic UI generation,
-/// serialization, and property inspection.
-pub trait EngineClass: Any + Send + Sync {
+/// serialization, and property inspection. The derive implements its supertrait
+/// [`PropertyDefaults`] too, from the same fields.
+pub trait EngineClass: PropertyDefaults + Any + Send + Sync {
     /// Get the class name for display and serialization
     fn class_name() -> &'static str
     where
