@@ -213,10 +213,28 @@ pub fn axis_color(index: usize, cx: &App) -> Hsla {
 
 /// A vector of two to four numbers, one tinted box each.
 pub fn vector_value(components: &[impl AsRef<str>], cx: &App) -> Div {
+    let color = cx.theme().foreground;
+    vector_boxes(
+        components.iter().map(|component| {
+            div()
+                .truncate()
+                .text_color(color)
+                .child(SharedString::from(component.as_ref().to_string()))
+        }),
+        cx,
+    )
+}
+
+/// The tinted boxes of a vector's two to four components, each named by its
+/// axis and holding what `components` gives: a number, or the input that edits it.
+pub fn vector_boxes(components: impl IntoIterator<Item = impl IntoElement>, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex().flex_1().min_w_0().gap_1().children(
-        components.iter().zip(["x", "y", "z", "w"]).enumerate().map(
-            |(index, (component, name))| {
+        components
+            .into_iter()
+            .zip(["x", "y", "z", "w"])
+            .enumerate()
+            .map(|(index, (component, name))| {
                 h_flex()
                     .flex_1()
                     .min_w_0()
@@ -228,14 +246,8 @@ pub fn vector_value(components: &[impl AsRef<str>], cx: &App) -> Div {
                     .font_family(MONO)
                     .text_xs()
                     .child(div().text_color(axis_color(index, cx)).child(name))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_color(theme.foreground)
-                            .child(SharedString::from(component.as_ref().to_string())),
-                    )
-            },
-        ),
+                    .child(component)
+            }),
     )
 }
 
