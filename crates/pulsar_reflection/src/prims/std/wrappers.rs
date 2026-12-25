@@ -126,9 +126,11 @@ impl_array!(u32, 2);
 impl_array!(u32, 3);
 impl_array!(u32, 4);
 impl_array!(u32, 8);
+impl_array!(u32, 48);
 impl_array!(f32, 12);
 impl_array!(f32, 16);
 impl_array!(u32, 116);
+impl_array!([u32; 48], 8);
 impl_array!([f32; 4], 3);
 impl_array!([f32; 4], 4);
 impl<T> Reflectable for Option<T>
