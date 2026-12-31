@@ -139,6 +139,12 @@ pub trait TypeDeserializer {
         fields: &[FieldInfo],
     ) -> ReflectResult<HashMap<&'static str, Box<dyn Any>>>;
 
+    /// Deserialize a map from text to values of one type
+    fn deserialize_map(
+        &mut self,
+        value_type: &RuntimeTypeInfo,
+    ) -> ReflectResult<Vec<(String, Box<dyn Any>)>>;
+
     /// Deserialize an enum variant (returns variant index)
     fn deserialize_enum(&mut self, variants: &[&'static str]) -> ReflectResult<usize>;
 }

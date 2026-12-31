@@ -1,4 +1,4 @@
 //! Standard library primitive type registrations.
 
 mod string;
-mod wrappers;
+pub(crate) mod wrappers;

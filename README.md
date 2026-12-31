@@ -89,7 +89,7 @@ let v = f32::deserialize(&mut d).unwrap();
 | Feature | Default | What it adds |
 |---|---|---|
 | `prims-core` | yes | bool, f32, i32, i64, u64, vec3, colour |
-| `prims-std` | yes | String, Vec&lt;T&gt;, Option&lt;T&gt; |
+| `prims-std` | yes | String, Vec&lt;T&gt;, Option&lt;T&gt;, HashMap and BTreeMap with String keys |
 | `prims-serde` | no | serde_json::Value |
 | `prims-glam` | yes | glam::Mat4 |
 | `prims-gpui` | no | GPUI property editors for core types |
