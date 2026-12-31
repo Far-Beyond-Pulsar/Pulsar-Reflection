@@ -58,6 +58,7 @@ pub struct Vec3Editor {
     label: String,
     inputs: [gpui::Entity<ui::input::InputState>; 3],
     value: [f32; 3],
+    limits: crate::PropertyLimits,
     write_back: crate::PropertyWriteBack,
     _subs: [gpui::Subscription; 3],
 }
@@ -91,12 +92,24 @@ impl Vec3Editor {
                 move |this: &mut Self, input, event: &InputEvent, window, cx| match event {
                     InputEvent::Change => {
                         let text = input.read(cx).text().to_string();
-                        if let Some(component) = parse_component(&text) {
-                            this.commit(index, component, window, cx);
+                        let typed = parse_component(&text);
+                        // It may be the beginning of one within the limits.
+                        if let Some(typed) = typed.filter(|it| this.limits.allows_number(*it)) {
+                            this.commit(index, typed, window, cx);
                         }
                     }
-                    // Text that is no number was never written: show the value again.
-                    InputEvent::Blur => this.show(index, window, cx),
+                    InputEvent::Blur => {
+                        let text = input.read(cx).text().to_string();
+                        // The text of the value is rounded: nobody typed that.
+                        if text != format_component(this.value[index]) {
+                            if let Some(mut typed) = parse_component(&text) {
+                                this.limits.clamp_number(&mut typed);
+                                this.commit(index, typed, window, cx);
+                            }
+                        }
+                        // Text that is no number was never written.
+                        this.show(index, window, cx);
+                    }
                     _ => {}
                 },
             )
@@ -106,6 +119,7 @@ impl Vec3Editor {
             label: args.display_name.to_string(),
             inputs,
             value,
+            limits: args.limits,
             write_back: args.write_back.clone(),
             _subs: subs,
         }

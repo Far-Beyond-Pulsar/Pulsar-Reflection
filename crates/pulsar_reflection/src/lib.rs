@@ -35,6 +35,7 @@ pub mod asset_refs;
 pub mod conversions;
 pub mod dynamic_types;
 pub mod json_codec;
+pub mod limits;
 pub mod property_defaults;
 pub mod runtime;
 pub mod runtime_registry;
@@ -71,18 +72,18 @@ pub use inventory;
 
 // Re-export runtime type system
 pub use asset_refs::{
-    asset_kind_of, property_declares_events, AssetRefKindHint, InputActionAssetKind,
-    InputMapAssetKind, PropertyEventsOptOut,
-    AnimationGraphAssetKind, AnimationMontageAssetKind, AnimationSequenceAssetKind,
-    AssetKind, AssetRef, BlendSpaceAssetKind, IkRetargeterAssetKind, IkRigAssetKind,
-    ImageAssetKind, ImageRef, MaterialAssetKind, MaterialRef, PoseDatabaseAssetKind,
-    RetargetProfileAssetKind, SkeletalMeshAssetKind, SkeletonAssetKind, TextureAssetKind, TextureRef,
-    TextureSrc,
+    asset_kind_of, property_declares_events, AnimationGraphAssetKind, AnimationMontageAssetKind,
+    AnimationSequenceAssetKind, AssetKind, AssetRef, AssetRefKindHint, BlendSpaceAssetKind,
+    IkRetargeterAssetKind, IkRigAssetKind, ImageAssetKind, ImageRef, InputActionAssetKind,
+    InputMapAssetKind, MaterialAssetKind, MaterialRef, PoseDatabaseAssetKind, PropertyEventsOptOut,
+    RetargetProfileAssetKind, SkeletalMeshAssetKind, SkeletonAssetKind, TextureAssetKind,
+    TextureRef, TextureSrc,
 };
 pub use conversions::{
     ConversionInfo, ConversionRegistration, ConversionRegistry, CONVERSION_REGISTRY,
 };
 pub use json_codec::{JsonDeserializer, JsonSerializer};
+pub use limits::{LimitedNumber, PropertyLimits};
 pub use property_defaults::PropertyDefaults;
 pub use runtime_registry::{RuntimeTypeRegistration, RuntimeTypeRegistry, RUNTIME_TYPE_REGISTRY};
 pub use runtime_types::{FieldInfo, RuntimeTypeInfo, TypeStructure, WrapperType};
@@ -96,8 +97,8 @@ pub use dynamic_types::{
 
 // Re-export the language-agnostic trait registry
 pub use trait_registry::{
-    TraitDescriptor, TraitImplementer, TraitMethodDescriptor, TraitParamDescriptor, TraitRegistry,
-    TraitSnapshot, trait_scope_key, TRAIT_REGISTRY,
+    trait_scope_key, TraitDescriptor, TraitImplementer, TraitMethodDescriptor,
+    TraitParamDescriptor, TraitRegistry, TraitSnapshot, TRAIT_REGISTRY,
 };
 
 // Re-export type renderer system
@@ -147,6 +148,9 @@ pub struct PropertyEditorArgs<'a> {
     /// This is the *only* value channel — there is deliberately no JSON view.
     /// Serialisation is the data source's concern, not the editor's.
     pub current_value: &'a dyn Any,
+    /// The numbers the property takes. A value that is written back is within
+    /// them; [`current_value`](Self::current_value) may not be.
+    pub limits: PropertyLimits,
     #[cfg(feature = "prims-gpui")]
     pub write_back: PropertyWriteBack,
 }
@@ -491,6 +495,10 @@ pub struct PropertyMetadata {
     /// (`#[property(replicated)]`).
     pub replicated: bool,
 
+    /// The numbers it takes (`#[property(min = .., max = .., step = ..)]`). For
+    /// whoever writes it from outside to keep: the setter takes any value.
+    pub limits: PropertyLimits,
+
     /// Runtime type information (replaces PropertyType enum)
     pub type_info: &'static RuntimeTypeInfo,
 
@@ -514,6 +522,7 @@ impl fmt::Debug for PropertyMetadata {
             )
             .field("category_order", &self.category_order)
             .field("replicated", &self.replicated)
+            .field("limits", &self.limits)
             .field("type_info", &self.type_info)
             .finish()
     }

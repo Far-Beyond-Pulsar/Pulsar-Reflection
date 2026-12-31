@@ -68,14 +68,14 @@ fn deserialize_u64_json(value: serde_json::Value) -> crate::ReflectResult<u64> {
 /// Property editor for `u64`.
 ///
 /// Renders a variant dropdown when the registered type info describes an enum
-/// (enums are stored as their discriminant), and a read-only number otherwise.
-/// Needs no child entities — both forms are plain elements.
+/// (enums are stored as their discriminant), and is the
+/// number editor otherwise.
 #[cfg(feature = "prims-gpui")]
 pub struct U64Editor {
     label: String,
     id: gpui::SharedString,
     value: u64,
-    variants: Option<&'static [&'static str]>,
+    variants: &'static [&'static str],
     write_back: crate::PropertyWriteBack,
 }
 
@@ -86,23 +86,13 @@ impl gpui::Render for U64Editor {
         _window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
-        use gpui::prelude::*;
         use ui::{
             button::{Button, ButtonVariants as _},
             menu::PopupMenuItem,
-            ActiveTheme, Sizable,
+            Sizable,
         };
 
-        let Some(variants) = self.variants else {
-            return crate::prims::editor_row(
-                &self.label,
-                crate::prims::style::mono()
-                    .text_color(cx.theme().foreground)
-                    .child(self.value.to_string()),
-                cx,
-            );
-        };
-
+        let variants = self.variants;
         let selected_ix = (self.value as usize).min(variants.len().saturating_sub(1));
         let label = variants.get(selected_ix).copied().unwrap_or("Select");
         let write_back = self.write_back.clone();
@@ -137,11 +127,14 @@ impl gpui::Render for U64Editor {
 #[cfg(feature = "prims-gpui")]
 fn u64_editor(
     args: &crate::PropertyEditorArgs<'_>,
-    _window: &mut gpui::Window,
+    window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> crate::BoundPropertyEditor {
     use gpui::AppContext as _;
 
+    let Some(variants) = args.type_info.enum_variants() else {
+        return super::number::number_editor::<u64>(args, window, cx);
+    };
     let label = args.display_name.to_string();
     let id: gpui::SharedString = format!(
         "u64-{}-{}-{}",
@@ -153,7 +146,6 @@ fn u64_editor(
         .downcast_ref::<u64>()
         .copied()
         .unwrap_or(0);
-    let variants = args.type_info.enum_variants();
     let write_back = args.write_back.clone();
 
     let entity = cx.new(|_| U64Editor {
