@@ -2,9 +2,20 @@
 
 use crate::pulsar_type;
 
-#[pulsar_type(
-    serialize_json_with = serialize_i64_json,
-    deserialize_json_with = deserialize_i64_json
+#[cfg_attr(
+    feature = "prims-gpui",
+    pulsar_type(
+        serialize_json_with = serialize_i64_json,
+        deserialize_json_with = deserialize_i64_json,
+        editor = super::number::number_editor::<i64>
+    )
+)]
+#[cfg_attr(
+    not(feature = "prims-gpui"),
+    pulsar_type(
+        serialize_json_with = serialize_i64_json,
+        deserialize_json_with = deserialize_i64_json
+    )
 )]
 #[allow(dead_code)]
 type RegisteredI64 = i64;

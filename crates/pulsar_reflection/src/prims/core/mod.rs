@@ -6,6 +6,8 @@ mod f32;
 mod f64;
 mod i32;
 mod i64;
+#[cfg(any(test, feature = "prims-gpui"))]
+mod number;
 mod u64;
 mod vec2;
 mod vec3;
