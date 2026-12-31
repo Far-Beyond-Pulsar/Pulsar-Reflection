@@ -135,7 +135,7 @@ pub enum TextureAssetKind {}
 impl AssetKind for TextureAssetKind {
     const KIND: &'static str = "texture";
     const EXTENSIONS: &'static [&'static str] = &[
-        "png", "jpg", "jpeg", "exr", "hdr", "tga", "webp", "bmp", "dds", "ktx", "pif",
+        "png", "jpg", "jpeg", "exr", "hdr", "tga", "webp", "bmp", "dds", "tif", "tiff", "pif",
     ];
 }
 pub enum MaterialAssetKind {}
@@ -441,6 +441,14 @@ reflect_optional_asset_ref!(
 mod asset_kind_hint_tests {
     use super::*;
     use crate::Reflectable;
+
+    #[test]
+    fn a_texture_slot_offers_only_formats_the_engine_reads() {
+        for read in ["tif", "tiff", "dds", "tga"] {
+            assert!(TextureAssetKind::EXTENSIONS.contains(&read), "{read}");
+        }
+        assert!(!TextureAssetKind::EXTENSIONS.contains(&"ktx"));
+    }
 
     #[test]
     fn a_reflected_reference_says_which_kind_it_is_through_its_wrappers() {
