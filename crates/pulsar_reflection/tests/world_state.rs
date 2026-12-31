@@ -43,7 +43,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     (
         "prims/std/wrappers.rs",
         1,
-        "per-copy RuntimeTypeInfo of std wrappers by TypeId, derived from the type alone",
+        "per-copy RuntimeTypeInfo and codec of std wrappers by TypeId, derived from the type alone",
     ),
     (
         "registry.rs",

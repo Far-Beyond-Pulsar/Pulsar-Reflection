@@ -24,6 +24,7 @@ pub struct RuntimeTypeRegistration {
 // Collect all runtime type registrations at link time
 inventory::collect!(RuntimeTypeRegistration);
 
+#[derive(Clone, Copy)]
 struct RuntimeTypeEntry {
     type_info: &'static RuntimeTypeInfo,
     serialize_json: fn(&dyn Any) -> ReflectResult<Value>,
@@ -72,6 +73,22 @@ impl RuntimeTypeRegistry {
         Self { types, by_name }
     }
 
+    /// The registration of a type, or the codec a container of registered types brings.
+    fn entry(&self, type_id: TypeId) -> Option<RuntimeTypeEntry> {
+        if let Some(entry) = self.types.get(&type_id) {
+            return Some(*entry);
+        }
+        #[cfg(feature = "prims-std")]
+        if let Some(found) = crate::prims::std::wrappers::wrapper(type_id) {
+            return Some(RuntimeTypeEntry {
+                type_info: found.type_info,
+                serialize_json: found.serialize_json,
+                deserialize_json: found.deserialize_json,
+            });
+        }
+        None
+    }
+
     /// Get type info by TypeId
     ///
     /// # Example
@@ -79,7 +96,7 @@ impl RuntimeTypeRegistry {
     /// let type_info = RUNTIME_TYPE_REGISTRY.get_by_id(TypeId::of::<f32>());
     /// ```
     pub fn get_by_id(&self, type_id: TypeId) -> Option<&'static RuntimeTypeInfo> {
-        self.types.get(&type_id).map(|entry| entry.type_info)
+        self.entry(type_id).map(|entry| entry.type_info)
     }
 
     /// Get type info by type (generic convenience method)
@@ -104,9 +121,12 @@ impl RuntimeTypeRegistry {
     }
 
     /// Serialize a type-erased value using the callback registered for its type.
+    ///
+    /// A container (`Vec<T>`, `Option<T>`, a map) needs no registration once its `type_info()`
+    /// was asked for, which the information of whatever has it as a field does.
     pub fn serialize_json_for_any(&self, value: &dyn Any) -> ReflectResult<Value> {
         let type_id = value.type_id();
-        let Some(entry) = self.types.get(&type_id) else {
+        let Some(entry) = self.entry(type_id) else {
             return Err(ReflectError::SerializationFailed(format!(
                 "Type not registered for JSON serialization: {:?}",
                 type_id
@@ -122,7 +142,7 @@ impl RuntimeTypeRegistry {
         type_info: &RuntimeTypeInfo,
         value: Value,
     ) -> ReflectResult<Box<dyn Any>> {
-        let Some(entry) = self.types.get(&type_info.type_id) else {
+        let Some(entry) = self.entry(type_info.type_id) else {
             return Err(ReflectError::DeserializationFailed(format!(
                 "Type not registered for JSON deserialization: {}",
                 type_info.type_name
@@ -134,12 +154,12 @@ impl RuntimeTypeRegistry {
 
     /// Check if a type is registered
     pub fn has_type<T: 'static>(&self) -> bool {
-        self.types.contains_key(&TypeId::of::<T>())
+        self.has_type_id(TypeId::of::<T>())
     }
 
     /// Check if a type is registered by TypeId
     pub fn has_type_id(&self, type_id: TypeId) -> bool {
-        self.types.contains_key(&type_id)
+        self.entry(type_id).is_some()
     }
 
     /// Get all registered type names (sorted)

@@ -153,6 +153,22 @@ impl TypeDeserializer for JsonDeserializer {
         Ok(result)
     }
 
+    fn deserialize_map(
+        &mut self,
+        value_type: &RuntimeTypeInfo,
+    ) -> ReflectResult<Vec<(String, Box<dyn Any>)>> {
+        let object = self.value.as_object().ok_or_else(|| ReflectError::TypeMismatch {
+            expected: "object",
+            found: format!("{:?}", self.value),
+        })?;
+        let read = |(key, value): (&String, &Value)| {
+            RUNTIME_TYPE_REGISTRY
+                .deserialize_json_for_type(value_type, value.clone())
+                .map(|value| (key.clone(), value))
+        };
+        object.iter().map(read).collect()
+    }
+
     fn deserialize_enum(&mut self, variants: &[&'static str]) -> ReflectResult<usize> {
         if let Some(index) = self.value.as_u64() {
             let index = index as usize;

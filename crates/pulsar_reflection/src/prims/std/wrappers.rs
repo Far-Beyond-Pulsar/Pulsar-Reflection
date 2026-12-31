@@ -2,13 +2,47 @@
 
 use crate::runtime_types::{RuntimeTypeInfo, TypeStructure, WrapperType};
 use crate::type_traits::{ReflectError, ReflectResult};
-use crate::{FieldInfo, Reflectable, TypeDeserializer, TypeSerializer};
+use crate::{
+    FieldInfo, JsonDeserializer, JsonSerializer, Reflectable, TypeDeserializer, TypeSerializer,
+};
 use once_cell::sync::Lazy;
+use serde_json::Value;
 use std::any::{Any, TypeId};
+use std::collections::{BTreeMap, HashMap};
+
+/// A container type somebody asked the type information of, with its codec.
+///
+/// `inventory` cannot list every `Vec<T>` there is, so the registry looks here for a type it
+/// has no registration of. Whatever holds a container names it in its own type information,
+/// so it is here before a value of it is read or written.
+#[derive(Clone, Copy)]
+pub(crate) struct WrapperEntry {
+    pub(crate) type_info: &'static RuntimeTypeInfo,
+    pub(crate) serialize_json: fn(&dyn Any) -> ReflectResult<Value>,
+    pub(crate) deserialize_json: fn(Value) -> ReflectResult<Box<dyn Any>>,
+}
+
+pub(crate) fn wrapper(type_id: TypeId) -> Option<WrapperEntry> {
+    STD_WRAPPER_TYPE_INFO.entries.get(&type_id).map(|entry| *entry)
+}
+
+fn serialize_json<T: Reflectable>(value: &dyn Any) -> ReflectResult<Value> {
+    let typed = value.downcast_ref::<T>().ok_or_else(|| ReflectError::TypeMismatch {
+        expected: std::any::type_name::<T>(),
+        found: format!("{:?}", value.type_id()),
+    })?;
+    let mut serializer = JsonSerializer::new();
+    typed.serialize(&mut serializer)?;
+    Ok(serializer.into_json())
+}
+
+fn deserialize_json<T: Reflectable>(value: Value) -> ReflectResult<Box<dyn Any>> {
+    Ok(Box::new(T::deserialize(&mut JsonDeserializer::new(value))?))
+}
 
 #[derive(Default)]
 struct StdWrapperTypeInfo {
-    entries: dashmap::DashMap<TypeId, &'static RuntimeTypeInfo>,
+    entries: dashmap::DashMap<TypeId, WrapperEntry>,
 }
 
 static STD_WRAPPER_TYPE_INFO: Lazy<StdWrapperTypeInfo> = Lazy::new(StdWrapperTypeInfo::default);
@@ -22,7 +56,7 @@ where
 {
     let type_id = TypeId::of::<Wrapper>();
     if let Some(entry) = STD_WRAPPER_TYPE_INFO.entries.get(&type_id) {
-        return *entry;
+        return entry.type_info;
     }
 
     let info = Box::leak(Box::new(RuntimeTypeInfo {
@@ -37,7 +71,12 @@ where
         color: None,
     }));
 
-    STD_WRAPPER_TYPE_INFO.entries.insert(type_id, info);
+    let entry = WrapperEntry {
+        type_info: info,
+        serialize_json: serialize_json::<Wrapper>,
+        deserialize_json: deserialize_json::<Wrapper>,
+    };
+    STD_WRAPPER_TYPE_INFO.entries.insert(type_id, entry);
     info
 }
 
@@ -147,6 +186,7 @@ where
     fn serialize(&self, serializer: &mut dyn TypeSerializer) -> ReflectResult<()> {
         match self {
             Some(value) => {
+                T::type_info();
                 let has_value = true;
                 let fields: [(&str, &dyn Any); 2] = [
                     ("has_value", &has_value as &dyn Any),
@@ -211,6 +251,53 @@ where
         Box::new(self.clone())
     }
 }
+
+macro_rules! impl_map {
+    ($map:ident) => {
+        /// Written as an object. Keys are text, as an object's are.
+        impl<T> Reflectable for $map<String, T>
+        where
+            T: Reflectable + Clone + Send + Sync + 'static,
+        {
+            fn type_info() -> &'static RuntimeTypeInfo
+            where
+                Self: Sized,
+            {
+                get_or_insert_wrapper_type_info::<Self, T>(WrapperType::HashMap)
+            }
+
+            fn serialize(&self, serializer: &mut dyn TypeSerializer) -> ReflectResult<()> {
+                T::type_info();
+                let mut entries: Vec<(&str, &dyn Any)> =
+                    self.iter().map(|(key, value)| (key.as_str(), value as &dyn Any)).collect();
+                // The same map is written the same way each time.
+                entries.sort_unstable_by_key(|entry| entry.0);
+                serializer.serialize_struct(&entries)
+            }
+
+            fn deserialize(deserializer: &mut dyn TypeDeserializer) -> ReflectResult<Self>
+            where
+                Self: Sized,
+            {
+                let entries = deserializer.deserialize_map(T::type_info())?;
+                let typed = |(key, value): (String, Box<dyn Any>)| match value.downcast::<T>() {
+                    Ok(value) => Ok((key, *value)),
+                    Err(other) => Err(ReflectError::TypeMismatch {
+                        expected: std::any::type_name::<T>(),
+                        found: format!("{:?}", (*other).type_id()),
+                    }),
+                };
+                entries.into_iter().map(typed).collect()
+            }
+
+            fn clone_any(&self) -> Box<dyn Any> {
+                Box::new(self.clone())
+            }
+        }
+    };
+}
+impl_map!(HashMap);
+impl_map!(BTreeMap);
 
 #[cfg(test)]
 mod tests {
