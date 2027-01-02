@@ -5,10 +5,10 @@ use crate::type_traits::{ReflectError, ReflectResult};
 use crate::{
     FieldInfo, JsonDeserializer, JsonSerializer, Reflectable, TypeDeserializer, TypeSerializer,
 };
-use once_cell::sync::Lazy;
 use serde_json::Value;
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
 
 /// A container type somebody asked the type information of, with its codec.
 ///
@@ -45,7 +45,7 @@ struct StdWrapperTypeInfo {
     entries: dashmap::DashMap<TypeId, WrapperEntry>,
 }
 
-static STD_WRAPPER_TYPE_INFO: Lazy<StdWrapperTypeInfo> = Lazy::new(StdWrapperTypeInfo::default);
+static STD_WRAPPER_TYPE_INFO: LazyLock<StdWrapperTypeInfo> = LazyLock::new(StdWrapperTypeInfo::default);
 
 fn get_or_insert_wrapper_type_info<Wrapper, Inner>(
     wrapper_kind: WrapperType,
